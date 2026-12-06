@@ -1,0 +1,78 @@
+name: Android APK desde ZIP
+
+# Este es el UNICO archivo que necesitas en el repo:
+# .github/workflows/android-from-zip.yml
+# El codigo fuente (zip con assets y mod) se sube como Release, no al repo.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag del Release donde subiste el zip"
+        required: true
+        default: "source"
+
+env:
+  HAXE_VERSION: 4.3.6
+  PROJECT_NAME: PsychEngine
+
+jobs:
+  build:
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - name: Descargar el zip del Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "${{ inputs.release_tag }}" \
+            --repo "${{ github.repository }}" \
+            --pattern "*.zip" --dir src_zip
+          ls -lh src_zip
+
+      - name: Descomprimir
+        run: |
+          mkdir -p work
+          for z in src_zip/*.zip; do unzip -q -o "$z" -d work; done
+          PROJ=$(find work -name Project.xml -not -path '*/node_modules/*' | head -1)
+          [ -n "$PROJ" ] || { echo "No se encontro Project.xml en el zip"; exit 1; }
+          ROOT=$(dirname "$PROJ")
+          echo "ROOT=$ROOT" >> "$GITHUB_ENV"
+          echo "Raiz del proyecto: $ROOT"
+          [ -d "$ROOT/assets" ] || { echo "FALTA la carpeta assets/ en el zip"; exit 1; }
+          [ -f "$ROOT/example_mods/NBG_CorruptionPE/pack.json" ] || { echo "FALTA el mod en example_mods/NBG_CorruptionPE"; exit 1; }
+
+      - name: Setup Haxe
+        uses: krdlab/setup-haxe@master
+        with:
+          haxe-version: ${{ env.HAXE_VERSION }}
+
+      - name: Setup Android NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@main
+        with:
+          ndk-version: r27c
+          add-to-path: false
+
+      - name: Instalar librerias
+        working-directory: ${{ env.ROOT }}
+        run: sh ./setup/unix.sh
+
+      - name: Configurar Android
+        run: |
+          haxelib run lime config ANDROID_SDK $ANDROID_HOME
+          haxelib run lime config ANDROID_NDK_ROOT ${{ steps.setup-ndk.outputs.ndk-path }}
+          haxelib run lime config JAVA_HOME $JAVA_HOME_17_arm64
+          haxelib run lime config ANDROID_SETUP true
+
+      - name: Compilar
+        working-directory: ${{ env.ROOT }}
+        run: haxelib run lime build android -ONLY_ARMV7
+
+      - name: Subir APK
+        uses: actions/upload-artifact@main
+        with:
+          name: androidBuild
+          path: ${{ env.ROOT }}/export/release/android/bin/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
