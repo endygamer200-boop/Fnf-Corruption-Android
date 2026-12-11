@@ -2,15 +2,15 @@ name: Android APK desde ZIP
 
 # Este es el UNICO archivo que necesitas en el repo:
 # .github/workflows/android-from-zip.yml
-# El codigo fuente (zip con assets y mod) se sube como Release, no al repo.
+# El codigo fuente (zip con assets y mod) se descarga desde la URL del Release.
 
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: "Tag del Release donde subiste el zip"
+      zip_url:
+        description: "URL directa del zip con el codigo fuente"
         required: true
-        default: "source"
+        default: "https://github.com/endygamer200-boop/Fnf-Corruption-Android/releases/download/CMA/PsychEngine_NBG_Corruption.zip"
 
 env:
   HAXE_VERSION: 4.3.6
@@ -22,13 +22,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Descargar el zip del Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Descargar el zip
         run: |
-          gh release download "${{ inputs.release_tag }}" \
-            --repo "${{ github.repository }}" \
-            --pattern "*.zip" --dir src_zip
+          mkdir -p src_zip
+          curl -fL --retry 3 -o src_zip/source.zip "${{ inputs.zip_url }}"
           ls -lh src_zip
 
       - name: Descomprimir
